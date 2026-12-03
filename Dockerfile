@@ -9,7 +9,8 @@ COPY pom.xml .
 RUN mvn -B -q dependency:go-offline
 
 COPY src ./src
-RUN mvn -B package && ls -la target
+# Also copy the runtime dependencies to target/dependency so they end up in the image
+RUN mvn -B package dependency:copy-dependencies -DincludeScope=runtime && ls -la target target/dependency
 
 # ---- Runtime stage: slim JRE only ----
 FROM eclipse-temurin:17-jre
@@ -19,7 +20,8 @@ WORKDIR /app
 RUN groupadd --system app && useradd --system --gid app --no-create-home app
 
 COPY --from=build /build/target/ci-cd-uebung-1.0.0.jar /app/app.jar
+COPY --from=build /build/target/dependency/ /app/lib/
 USER app
 
 # The JAR has no Main-Class manifest entry, so start the main class via the classpath
-ENTRYPOINT ["java", "-cp", "/app/app.jar", "com.example.cicd.App"]
+ENTRYPOINT ["java", "-cp", "/app/app.jar:/app/lib/*", "com.example.cicd.App"]
