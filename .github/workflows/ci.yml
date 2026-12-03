@@ -77,6 +77,8 @@ jobs:
     runs-on: ubuntu-latest
     # Only package the app once tests and the Sonar analysis have passed
     needs: [ build-test, sonar ]
+    outputs:
+      short_sha: ${{ steps.vars.outputs.short_sha }}
     env:
       IMAGE_NAME: nyautx/ci-cd-uebung
     steps:
@@ -117,3 +119,77 @@ jobs:
           path: image-${{ steps.vars.outputs.short_sha }}.tar
           if-no-files-found: error
           retention-days: 7
+
+  security-scan:
+    name: "Security Scan (Trivy & Grype)"
+    runs-on: ubuntu-latest
+    # Scan exactly the image that the docker job built and exported
+    needs: docker
+    env:
+      IMAGE: nyautx/ci-cd-uebung:${{ needs.docker.outputs.short_sha }}
+    steps:
+      - name: Download image artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: docker-image-${{ needs.docker.outputs.short_sha }}
+
+      - name: Load image
+        run: |
+          docker load -i "image-${{ needs.docker.outputs.short_sha }}.tar"
+          docker image ls nyautx/ci-cd-uebung
+
+      # ---- Reports: full scan of all severities, never fails the job ----
+      - name: Trivy image scan (JSON report)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          image-ref: ${{ env.IMAGE }}
+          format: json
+          output: trivy-image-report.json
+          exit-code: '0'
+
+      - name: Grype image scan (JSON report)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          grype-version: v0.122.1
+          image: ${{ env.IMAGE }}
+          output-format: json
+          output-file: grype-image-report.json
+          fail-build: false
+
+      - name: Upload Trivy report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: trivy-image-report
+          path: trivy-image-report.json
+
+      - name: Upload Grype report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: grype-image-report
+          path: grype-image-report.json
+
+      # ---- Quality gates: fail on HIGH/CRITICAL findings that already have a fix ----
+      - name: Trivy quality gate (HIGH,CRITICAL, fixed only)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          image-ref: ${{ env.IMAGE }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Grype quality gate (high and above, fixed only)
+        # run even if the Trivy gate already failed, so both results show up in the log
+        if: ${{ !cancelled() }}
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          grype-version: v0.122.1
+          image: ${{ env.IMAGE }}
+          output-format: table
+          severity-cutoff: high
+          only-fixed: true
+          fail-build: true
