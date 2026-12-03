@@ -20,6 +20,18 @@
     <sonar.coverage.jacoco.xmlReportPaths>target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
   </properties>
   <dependencies>
+    <!-- UE04: intentionally outdated libraries with known HIGH/CRITICAL CVEs
+         (Log4Shell CVE-2021-44228, Text4Shell CVE-2022-42889) for the security scans -->
+    <dependency>
+      <groupId>org.apache.logging.log4j</groupId>
+      <artifactId>log4j-core</artifactId>
+      <version>2.14.1</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.commons</groupId>
+      <artifactId>commons-text</artifactId>
+      <version>1.9</version>
+    </dependency>
     <!-- JUnit 5 API -->
     <dependency>
       <groupId>org.junit.jupiter</groupId>
